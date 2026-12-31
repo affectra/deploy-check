@@ -1,0 +1,62 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: shellcheck check.sh test/run.sh
+      - run: test/run.sh
+
+  # The Action itself: inputs, outputs and a real tag lookup, against the fake Affectra.
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: fake
+        run: |
+          python3 test/fake_server.py "$RUNNER_TEMP/port" "$RUNNER_TEMP/log" allow deny unknown &
+          until [ -s "$RUNNER_TEMP/port" ]; do sleep 0.1; done
+          echo "url=http://127.0.0.1:$(cat "$RUNNER_TEMP/port")" >>"$GITHUB_OUTPUT"
+      - id: allow
+        uses: ./
+        with:
+          url: ${{ steps.fake.outputs.url }}
+          organization: acme
+          api-key: testkey
+          image: mirror.gcr.io/library/alpine:3.20
+      - id: deny
+        continue-on-error: true
+        uses: ./
+        with:
+          url: ${{ steps.fake.outputs.url }}
+          organization: acme
+          api-key: testkey
+          digest: ${{ steps.allow.outputs.digest }}
+      - id: unknown
+        uses: ./
+        with:
+          url: ${{ steps.fake.outputs.url }}
+          organization: acme
+          api-key: testkey
+          product: Gateway
+          variant: rev-b
+          version: 2.1.0
+          on-unknown: warn
+      - env:
+          DIGEST: ${{ steps.allow.outputs.digest }}
+          GOT: ${{ steps.allow.outputs.verdict }} ${{ steps.deny.outcome }} ${{ steps.deny.outputs.verdict }}${{ steps.deny.outputs.digest }} ${{ steps.unknown.outputs.verdict }}
+        run: |
+          echo "$DIGEST $GOT"
+          cat "$RUNNER_TEMP/log"
+          [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
+          [ "$GOT" = "allow failure deny unknown" ]
+          [ "$(jq -r '.body.digest // empty' "$RUNNER_TEMP/log" | sort -u)" = "$DIGEST" ]
+          [ "$(tail -n 1 "$RUNNER_TEMP/log" | jq -c .body)" = '{"product":"Gateway","version":"2.1.0","variant":"rev-b"}' ]
