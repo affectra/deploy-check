@@ -18,11 +18,14 @@ jobs:
   # The Action itself: inputs, outputs and a real tag lookup, against the fake Affectra.
   action:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # the last check signs in with GitHub's token
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: fake
         run: |
-          python3 test/fake_server.py "$RUNNER_TEMP/port" "$RUNNER_TEMP/log" allow deny unknown &
+          python3 test/fake_server.py "$RUNNER_TEMP/port" "$RUNNER_TEMP/log" allow deny unknown allow &
           until [ -s "$RUNNER_TEMP/port" ]; do sleep 0.1; done
           echo "url=http://127.0.0.1:$(cat "$RUNNER_TEMP/port")" >>"$GITHUB_OUTPUT"
       - id: allow
@@ -50,6 +53,20 @@ jobs:
           variant: rev-b
           version: 2.1.0
           on-unknown: warn
+      # No key: a real GitHub token. A pull request from a fork gets none.
+      - id: oidc
+        if: github.event.pull_request.head.repo.fork != true
+        uses: ./
+        with:
+          url: ${{ steps.fake.outputs.url }}
+          organization: acme
+          audience: https://affectra.example.com
+          digest: ${{ steps.allow.outputs.digest }}
+      - if: steps.oidc.outcome == 'success'
+        run: |
+          claims=$(tail -n 1 "$RUNNER_TEMP/log" | jq -r '.auth | split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | @base64d')
+          [ "$(jq -r .aud <<<"$claims")" = https://affectra.example.com ]
+          [ "$(jq -r .repository <<<"$claims")" = "$GITHUB_REPOSITORY" ]
       - env:
           DIGEST: ${{ steps.allow.outputs.digest }}
           GOT: ${{ steps.allow.outputs.verdict }} ${{ steps.deny.outcome }} ${{ steps.deny.outputs.verdict }}${{ steps.deny.outputs.digest }} ${{ steps.unknown.outputs.verdict }}
@@ -59,4 +76,4 @@ jobs:
           [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
           [ "$GOT" = "allow failure deny unknown" ]
           [ "$(jq -r '.body.digest // empty' "$RUNNER_TEMP/log" | sort -u)" = "$DIGEST" ]
-          [ "$(tail -n 1 "$RUNNER_TEMP/log" | jq -c .body)" = '{"product":"Gateway","version":"2.1.0","variant":"rev-b"}' ]
+          [ "$(sed -n 3p "$RUNNER_TEMP/log" | jq -c .body)" = '{"product":"Gateway","version":"2.1.0","variant":"rev-b"}' ]
