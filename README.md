@@ -42,8 +42,10 @@ GitHub's own token instead of `api-key`. Leave out `api-key` and give the job th
       packages: read
 ```
 
-Trust lets a repository upload SBOMs and build provenance too. If a repository only deploys, a
-read-only key gives it less. An own Affectra instance needs an API later than 0.1.47 for this.
+Trust lets a repository upload SBOMs and build provenance too, and what it signs counts as trusted
+unless the trust is restricted to a GitHub environment. If a repository only deploys, restrict the
+trust to its deploy workflow and environment. A read-only key can't upload, but it is a stored
+secret that can read your whole organization. An own Affectra instance needs an API later than 0.1.47 for this.
 
 ## What to check
 
