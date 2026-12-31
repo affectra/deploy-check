@@ -3,8 +3,6 @@
 Asks [Affectra](https://affectra.eu) whether a container image may be deployed, and fails the
 job if every release that has the image is archived. Put it before the step that deploys.
 
-> **Not released yet.** It needs an Affectra with deploy checks.
-
 ```yaml
 jobs:
   deploy:
@@ -20,7 +18,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - id: check
-        uses: affectra/deploy-check@COMMIT_SHA # pin the commit of a release
+        uses: affectra/deploy-check@v1.0.0 # or pin the release's commit
         with:
           organization: acme
           api-key: ${{ secrets.AFFECTRA_API_KEY }}
@@ -64,7 +62,7 @@ with `warn`. To deploy an archived release after all, an admin unarchives it in 
 |---|---|---|
 | `organization` | | Required. Your organization's slug, as in its URLs |
 | `api-key` | | Required. An API key, from a secret. A read-only key is enough; a tool proxy's key works too and gets only the verdict |
-| `url` | `https://api.affectra.eu` | The API address of your own Affectra instance |
+| `url` | `https://api.affectra.eu` | The API address of your own Affectra instance, which needs API 0.1.47 or later |
 | `on-unknown` | `fail` | `fail` or `warn` |
 | `on-error` | `fail` | `fail` or `warn` |
 
