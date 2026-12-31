@@ -1,12 +1,14 @@
 """Fake Affectra for the tests: answers each POST with the next scripted
 response (the last one repeats) and logs each request to LOGFILE, one JSON
-object per line. Usage: fake_server.py PORTFILE LOGFILE SCRIPT...
+object per line. A GET is GitHub's OIDC token endpoint
+and isn't logged. Usage: fake_server.py PORTFILE LOGFILE SCRIPT...
 A SCRIPT item is allow, deny, deny-short (a tool proxy key's answer), unknown,
 html (a 200 that isn't Affectra's), or STATUS[:RETRY_AFTER]."""
 import json
 import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlparse
 
 portfile, logfile, *script = sys.argv[1:]
 count = 0
@@ -27,6 +29,17 @@ ANSWERS = {
 
 
 class H(BaseHTTPRequestHandler):
+    # GitHub's token endpoint: the token names the audience asked for, "bad" gives none.
+    def do_GET(self):
+        q = parse_qs(urlparse(self.path).query)
+        ok = self.headers.get("Authorization") == "Bearer request-token"
+        aud = q["audience"][0].split("//")[-1].split(":")[0]
+        out = json.dumps({"value": "gh." + aud + ".sig"} if aud != "bad" else {}).encode()
+        self.send_response(200 if ok else 403)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
     def do_POST(self):
         global count
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()

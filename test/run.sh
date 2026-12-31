@@ -28,6 +28,8 @@ SH
 chmod +x "$top/bin/sleep" "$top/bin/docker"
 
 failures=0
+# oidc is the job's request token for an OIDC token; empty: no id-token permission.
+oidc=""
 # check NAME EXIT REQUESTS SLEEPS PATTERN "SCRIPT..." [AFFECTRA_X=value...]
 # An empty SCRIPT: nothing listens. Each check has its own $work, with out, ghout and log.
 check() {
@@ -42,7 +44,7 @@ check() {
 		while [ ! -s "$work/port" ]; do command sleep 0.05; done
 		port=$(cat "$work/port")
 	fi
-	env PATH="$top/bin:$PATH" SLEEP_LOG="$work/sleeps" RUNNER_TEMP="$work" GITHUB_OUTPUT="$work/ghout" \
+	env ACTIONS_ID_TOKEN_REQUEST_URL="${oidc:+http://127.0.0.1:$port/token?v=1}" ACTIONS_ID_TOKEN_REQUEST_TOKEN="$oidc" PATH="$top/bin:$PATH" SLEEP_LOG="$work/sleeps" RUNNER_TEMP="$work" GITHUB_OUTPUT="$work/ghout" \
 		AFFECTRA_URL="http://127.0.0.1:$port" AFFECTRA_ORG=acme AFFECTRA_API_KEY=testkey "$@" \
 		bash "$root/check.sh" >"$work/out" 2>&1 || exit_code=$?
 	if [ -n "$srv_pid" ]; then
@@ -107,7 +109,21 @@ check "two ways given" 1 0 "" "give one of" allow "$by_digest" AFFECTRA_IMAGE=x:
 check "a tag as digest, also with on-error: warn" 1 0 "" "not a digest" allow AFFECTRA_DIGEST=1.4.0 AFFECTRA_ON_ERROR=warn
 check "bad on-error" 1 0 "" "on-error must be" allow "$by_digest" AFFECTRA_ON_ERROR=ignore
 check "bad on-unknown" 1 0 "" "on-unknown must be" allow "$by_digest" AFFECTRA_ON_UNKNOWN=allow
-check "no key" 1 0 "" "api-key is empty" allow "$by_digest" AFFECTRA_API_KEY=
+check "no credentials" 1 0 "" "no credentials" allow "$by_digest" AFFECTRA_API_KEY=
+oidc=request-token no_key=AFFECTRA_API_KEY=
+check "GitHub token" 0 1 "" "::add-mask::gh.127.0.0.1.sig" allow "$by_digest" "$no_key"
+same "GitHub token: sent, for url as audience" "Bearer gh.127.0.0.1.sig" "$(jq -r .auth "$work/log")"
+check "GitHub token: own audience" 0 1 "" "Affectra allows" allow "$by_digest" "$no_key" AFFECTRA_AUDIENCE=https://affectra.example.com
+same "GitHub token: own audience sent" "Bearer gh.affectra.example.com.sig" "$(jq -r .auth "$work/log")"
+check "a key wins over the GitHub token" 0 1 "" "Affectra allows" allow "$by_digest"
+same "a key wins: sent" "Bearer testkey" "$(jq -r .auth "$work/log")"
+check "GitHub token: refused deploy" 1 1 "" "is archived. To" deny-short "$by_digest" "$no_key"
+check "GitHub token: 401 names the audience" 1 1 "" "GitHub Actions tokens for audience" 401 "$by_digest" "$no_key" AFFECTRA_ON_ERROR=warn
+check "GitHub token: 404 says who isn't trusted" 1 1 "" "does not trust acme/gateway" 404 "$by_digest" "$no_key" AFFECTRA_ON_ERROR=warn GITHUB_REPOSITORY=acme/gateway
+check "GitHub token: none given" 1 0 "" "no usable OIDC token" allow "$by_digest" "$no_key" AFFECTRA_AUDIENCE=https://bad AFFECTRA_ON_ERROR=warn
+oidc=wrong
+check "GitHub token: GitHub refuses" 1 0 "" "could not get an OIDC token" allow "$by_digest" "$no_key" AFFECTRA_ON_ERROR=warn
+oidc=""
 check "plain http" 1 0 "" "must start with https" allow "$by_digest" AFFECTRA_URL=http://affectra.example.com
 
 check "5xx then allow" 0 3 "1 2" "Affectra allows" "503 502 allow" "$by_digest"

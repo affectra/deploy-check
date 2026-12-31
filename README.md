@@ -30,6 +30,21 @@ jobs:
 
 **Deploy the `digest` output, not the tag.** A tag can move after the check.
 
+## Without a stored key
+
+If your organization trusts the repository under **Trusted publishers** in Affectra, the job can use
+GitHub's own token instead of `api-key`. Leave out `api-key` and give the job the permission:
+
+```yaml
+    permissions:
+      contents: read
+      id-token: write # lets the job prove to Affectra which repository it runs in
+      packages: read
+```
+
+Trust lets a repository upload SBOMs and build provenance too. If a repository only deploys, a
+read-only key gives it less. An own Affectra instance needs an API later than 0.1.47 for this.
+
 ## What to check
 
 Give one of these:
@@ -53,7 +68,7 @@ digest of its index: `image` with a tag does that.
 | `unknown` | No release has the image | fails; `on-unknown: warn` passes with a warning |
 | no answer | Affectra can't be reached, is down or is rate limiting, after a few retries | fails; `on-error: warn` passes with a warning |
 
-A rejected key, a wrong organization, a wrong input or a tag that doesn't exist always fails, also
+A rejected key or token, a wrong organization, a wrong input or a tag that doesn't exist always fails, also
 with `warn`. To deploy an archived release after all, an admin unarchives it in Affectra.
 
 ## Other inputs
@@ -61,8 +76,9 @@ with `warn`. To deploy an archived release after all, an admin unarchives it in 
 | Input | Default | |
 |---|---|---|
 | `organization` | | Required. Your organization's slug, as in its URLs |
-| `api-key` | | Required. An API key, from a secret. A read-only key is enough; a tool proxy's key works too and gets only the verdict |
+| `api-key` | | An API key, from a secret; without it, the job's GitHub token is used. A read-only key is enough; a tool proxy's key works too and gets only the verdict |
 | `url` | `https://api.affectra.eu` | The API address of your own Affectra instance, which needs API 0.1.47 or later |
+| `audience` | `url` | The audience of the GitHub token. Set it only if your Affectra admin says so |
 | `on-unknown` | `fail` | `fail` or `warn` |
 | `on-error` | `fail` | `fail` or `warn` |
 

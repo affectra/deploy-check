@@ -13,13 +13,20 @@ inputs:
     required: false
     default: https://api.affectra.eu
   organization:
-    description: Your Affectra organization (the slug in its URLs). Must be the API key's organization.
+    description: Your Affectra organization (the slug in its URLs). Must be the API key's organization, or trust this repository.
     required: true
   api-key:
     description: >-
       An Affectra API key (exk_...), from a secret. A read-only (viewer) key is enough, and so is
-      a tool proxy's, which gets only the verdict.
-    required: true
+      a tool proxy's, which gets only the verdict. Leave it out to use the job's GitHub OIDC token
+      instead (needs permissions id-token: write, and the repository trusted in Affectra under
+      Trusted publishers).
+    required: false
+    default: ""
+  audience:
+    description: Audience of the GitHub OIDC token. Defaults to url; set it only if your Affectra admin says so.
+    required: false
+    default: ""
   digest:
     description: The image's digest, sha256:... Give this, or image, or product and version.
     required: false
@@ -75,6 +82,7 @@ runs:
         AFFECTRA_URL: ${{ inputs.url }}
         AFFECTRA_ORG: ${{ inputs.organization }}
         AFFECTRA_API_KEY: ${{ inputs.api-key }}
+        AFFECTRA_AUDIENCE: ${{ inputs.audience }}
         AFFECTRA_DIGEST: ${{ inputs.digest }}
         AFFECTRA_IMAGE: ${{ inputs.image }}
         AFFECTRA_PRODUCT: ${{ inputs.product }}

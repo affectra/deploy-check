@@ -41,10 +41,15 @@ http://localhost | http://localhost:* | http://127.0.0.1 | http://127.0.0.1:*) ;
 esac
 
 key=$(trim "${AFFECTRA_API_KEY:-}")
-[ -n "$key" ] || fail "input api-key is empty; is the secret set, and may this workflow read it?"
-# Secrets are masked already; this also covers a key passed another way.
-echo "::add-mask::$key"
-case $key in *[!A-Za-z0-9_-]*) fail "the API key has unexpected characters; pass the key exactly as Affectra showed it" ;; esac
+if [ -n "$key" ]; then
+	# Secrets are masked already; this also covers a key passed another way.
+	echo "::add-mask::$key"
+	case $key in *[!A-Za-z0-9_-]*) fail "the API key has unexpected characters; pass the key exactly as Affectra showed it" ;; esac
+elif [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+	fail "no credentials: pass api-key (is the secret set, and may this workflow read it?), or give the job \"permissions: id-token: write\" and trust this repository in Affectra under Trusted publishers"
+fi
+audience=$(trim "${AFFECTRA_AUDIENCE:-}")
+audience=${audience:-$base}
 
 digest=$(trim "${AFFECTRA_DIGEST:-}") image=$(trim "${AFFECTRA_IMAGE:-}")
 product=$(trim "${AFFECTRA_PRODUCT:-}") variant=$(trim "${AFFECTRA_VARIANT:-}") version=$(trim "${AFFECTRA_VERSION:-}")
@@ -90,9 +95,20 @@ pass() {
 
 tmp=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/affectra.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
-# The key goes to curl in a file, not on the command line, where the runner's
-# process list would show it.
-(umask 077 && printf 'header = "Authorization: Bearer %s"\n' "$key" >"$tmp/auth")
+umask 077
+uri() { jq -rn --arg v "$1" '$v | @uri'; }
+# Credentials go to curl in a file, not on the command line, where the runner's
+# process list would show them.
+bearer=$key
+if [ -z "$key" ]; then
+	printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" >"$tmp/github"
+	bearer=$(curl --silent --show-error --fail --config "$tmp/github" --retry 4 --connect-timeout 10 --max-time 30 \
+		"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$(uri "$audience")" | jq -r '.value // empty') ||
+		fail "could not get an OIDC token from GitHub"
+	case $bearer in "" | *[!A-Za-z0-9._-]*) fail "GitHub returned no usable OIDC token" ;; esac
+	echo "::add-mask::$bearer"
+fi
+printf 'header = "Authorization: Bearer %s"\n' "$bearer" >"$tmp/auth"
 
 # no_answer applies on-error: Affectra is down, unreachable or over a budget.
 no_answer() {
@@ -110,7 +126,7 @@ while :; do
 	code=$(curl --silent --show-error --config "$tmp/auth" --connect-timeout 10 --max-time 30 \
 		-H "Content-Type: application/json" --data "$request" \
 		-D "$tmp/headers" -o "$tmp/response" -w '%{http_code}' \
-		"$base/v1/orgs/$(jq -rn --arg v "$org" '$v | @uri')/deploy-checks") || code=000
+		"$base/v1/orgs/$(uri "$org")/deploy-checks") || code=000
 	case $code in
 	000 | 408 | 5??)
 		[ "$transient" -lt 4 ] || break
@@ -138,8 +154,14 @@ case $code in
 200) ;;
 000) no_answer "Could not reach Affectra at $base" ;;
 408 | 429 | 5??) no_answer "Affectra could not answer ($code)$detail" ;;
-401) fail "Affectra rejected the API key (401). Is it revoked, or from another Affectra instance?" ;;
-404) fail "organization \"$org\" not found for this API key (404), or this Affectra instance has no deploy checks yet" ;;
+401)
+	[ -n "$key" ] || fail "Affectra rejected the GitHub OIDC token (401). Does this Affectra instance accept GitHub Actions tokens for audience \"$audience\"?"
+	fail "Affectra rejected the API key (401). Is it revoked, or from another Affectra instance?"
+	;;
+404)
+	[ -n "$key" ] || fail "organization \"$org\" does not trust ${GITHUB_REPOSITORY:-this repository} for this run (404). An admin adds it in Affectra under Trusted publishers; check its workflow, ref and environment restrictions (this run: ${GITHUB_WORKFLOW_REF:-unknown workflow})"
+	fail "organization \"$org\" not found for this API key (404), or this Affectra instance has no deploy checks yet"
+	;;
 *) fail "the deploy check failed ($code)$detail" ;;
 esac
 
@@ -153,7 +175,7 @@ allow)
 	pass
 	;;
 deny)
-	# A tool proxy's key gets no releases.
+	# A tool proxy's key and a GitHub token get no releases.
 	releases=$(jq -r '[.releases[]? | "\(.product)\(if .variant == "default" then "" else " / " + .variant end) \(.version) (archived \(.archived_at[:10]))"] | .[:5] | join(", ")' "$tmp/response")
 	why="every release that has it is archived${releases:+: $releases}"
 	[ -n "$digest" ] || why="the release is archived"
