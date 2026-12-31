@@ -1,0 +1,85 @@
+name: Affectra deploy check
+description: Fail the job before it deploys a container image whose release is archived in Affectra.
+author: Affectra
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  url:
+    description: >-
+      Affectra's API. Leave it out for the hosted service (https://api.affectra.eu); set it
+      for another instance, e.g. https://affectra.example.com.
+    required: false
+    default: https://api.affectra.eu
+  organization:
+    description: Your Affectra organization (the slug in its URLs). Must be the API key's organization.
+    required: true
+  api-key:
+    description: >-
+      An Affectra API key (exk_...), from a secret. A read-only (viewer) key is enough, and so is
+      a tool proxy's, which gets only the verdict.
+    required: true
+  digest:
+    description: The image's digest, sha256:... Give this, or image, or product and version.
+    required: false
+    default: ""
+  image:
+    description: >-
+      The image, by tag or digest, e.g. ghcr.io/acme/gateway:1.4.0. A tag is resolved to its digest
+      with docker buildx, so log in to a private registry first. Deploy the digest output, not the
+      tag, which can move after the check.
+    required: false
+    default: ""
+  product:
+    description: >-
+      Product name, with version, for images that Affectra has no attestation for. The check is then
+      about the release, not the image you deploy.
+    required: false
+    default: ""
+  variant:
+    description: Variant of the product. Leave it out for the product's default variant.
+    required: false
+    default: ""
+  version:
+    description: Release version, with product.
+    required: false
+    default: ""
+  on-unknown:
+    description: What to do when no release in Affectra has the image, fail or warn.
+    required: false
+    default: fail
+  on-error:
+    description: >-
+      What to do when Affectra can't be reached, is down or is rate limiting, fail or warn. A
+      rejected key or a wrong input always fails.
+    required: false
+    default: fail
+
+outputs:
+  digest:
+    description: The digest that was checked, for the deploy step. Empty if the step fails, or if the check was by product and version.
+    value: ${{ steps.check.outputs.digest }}
+  verdict:
+    description: allow, deny or unknown. Empty if there was no answer.
+    value: ${{ steps.check.outputs.verdict }}
+
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      # Inputs reach the script only as environment variables, never as
+      # ${{ }} inside the script, so their values cannot inject shell code.
+      env:
+        AFFECTRA_URL: ${{ inputs.url }}
+        AFFECTRA_ORG: ${{ inputs.organization }}
+        AFFECTRA_API_KEY: ${{ inputs.api-key }}
+        AFFECTRA_DIGEST: ${{ inputs.digest }}
+        AFFECTRA_IMAGE: ${{ inputs.image }}
+        AFFECTRA_PRODUCT: ${{ inputs.product }}
+        AFFECTRA_VARIANT: ${{ inputs.variant }}
+        AFFECTRA_VERSION: ${{ inputs.version }}
+        AFFECTRA_ON_UNKNOWN: ${{ inputs.on-unknown }}
+        AFFECTRA_ON_ERROR: ${{ inputs.on-error }}
+      run: bash "$GITHUB_ACTION_PATH/check.sh"
