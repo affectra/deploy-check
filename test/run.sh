@@ -79,7 +79,7 @@ check "deny names the release" 1 1 "" "Gateway 1.4.0 (archived 2026-11-28)" deny
 same "deny: no digest to deploy" "verdict=deny " "$(outputs)"
 check "deny with a tool proxy key" 1 1 "" "every release that has it is archived. To" deny-short "$by_digest"
 check "deny isn't lifted by warn" 1 1 "" "Affectra refuses" deny "$by_digest" AFFECTRA_ON_UNKNOWN=warn AFFECTRA_ON_ERROR=warn
-check "unknown fails" 1 1 "" "::error::Affectra knows no release" unknown "$by_digest"
+check "unknown fails" 1 1 "" "::error::Affectra knows no release for $D: no trusted attestation names its digest" unknown "$by_digest"
 same "unknown: no digest to deploy" "verdict=unknown " "$(outputs)"
 check "unknown with on-unknown: warn" 0 1 "" "::warning::Affectra knows no release" unknown "$by_digest" AFFECTRA_ON_UNKNOWN=warn
 same "unknown with warn: outputs" "verdict=unknown digest=$D " "$(outputs)"
@@ -95,6 +95,7 @@ check "image: not an option for docker" 1 0 "" "not an image reference" allow AF
 check "names" 0 1 "" "Affectra allows Gate\"way / rev-b 2.1.0" allow 'AFFECTRA_PRODUCT=Gate"way' AFFECTRA_VARIANT=rev-b AFFECTRA_VERSION=2.1.0
 same "names: request" '{"product":"Gate\"way","version":"2.1.0","variant":"rev-b"}' "$(jq -c .body "$work/log")"
 same "names: outputs" "verdict=allow digest= " "$(outputs)"
+check "names: deny doesn't name the release twice" 1 1 "" "Affectra refuses Gateway 1.4.0: the release is archived. To" deny AFFECTRA_PRODUCT=Gateway AFFECTRA_VERSION=1.4.0
 check "names: no variant isn't sent" 0 1 "" "allows Gateway 2.1.0" allow AFFECTRA_PRODUCT=Gateway AFFECTRA_VERSION=2.1.0
 same "names without variant: request" '{"product":"Gateway","version":"2.1.0"}' "$(jq -c .body "$work/log")"
 check "names: a line break can't start a workflow command" 0 1 "" "Gateway%0A::error::x 1" allow "AFFECTRA_PRODUCT=Gateway

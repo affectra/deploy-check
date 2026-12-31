@@ -155,11 +155,13 @@ allow)
 deny)
 	# A tool proxy's key gets no releases.
 	releases=$(jq -r '[.releases[]? | "\(.product)\(if .variant == "default" then "" else " / " + .variant end) \(.version) (archived \(.archived_at[:10]))"] | .[:5] | join(", ")' "$tmp/response")
-	fail "Affectra refuses $subject: every release that has it is archived${releases:+: $releases}. To deploy it after all, an admin unarchives the release"
+	why="every release that has it is archived${releases:+: $releases}"
+	[ -n "$digest" ] || why="the release is archived"
+	fail "Affectra refuses $subject: $why. To deploy it after all, an admin unarchives the release"
 	;;
 unknown)
 	msg="Affectra knows no release for $subject"
-	[ -z "$digest" ] || msg="$msg: no trusted attestation names ${digest}. For a multi-platform image, check the digest of its index"
+	[ -z "$digest" ] || msg="$msg: no trusted attestation names its digest. For a multi-platform image, check the digest of its index"
 	[ "$on_unknown" = fail ] || {
 		warning "$msg. Deploying it, because on-unknown is warn"
 		pass
